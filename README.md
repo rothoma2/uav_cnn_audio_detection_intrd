@@ -38,7 +38,7 @@ SudarshanChakra/
 │   └── logs/               # Training reports (JSON)
 ├── data/                   # Auto-downloaded dataset
 ├── main.py                 # Main entry point
-├── requirements.txt        # Dependencies
+├── pyproject.toml           # Poetry project and dependency metadata
 └── README.md
 ```
 
@@ -46,21 +46,25 @@ SudarshanChakra/
 
 ### 1. Setup Environment
 
-```bash
-# Create virtual environment (recommended)
-python -m venv venv
-source venv/bin/activate  # Linux/Mac
-# or: venv\Scripts\activate  # Windows
+The project uses Poetry for dependency and package management. Install Poetry,
+then create the project environment and install the development dependencies:
 
-# Install dependencies
-pip install -r requirements.txt
+```bash
+poetry install --with dev
+```
+
+Run commands inside the managed environment with `poetry run`.
+
+```bash
+# Show the current configuration
+poetry run python main.py --config
 ```
 
 ### 2. Train the Model
 
 ```bash
 # Complete pipeline: download data -> train -> evaluate
-python main.py --train
+poetry run python main.py --train
 ```
 
 This will:
@@ -75,13 +79,13 @@ This will:
 
 ```bash
 # Analyze a single audio file
-python main.py --detect path/to/audio.wav
+poetry run python main.py --detect path/to/audio.wav
 
 # With custom threshold (lower = more sensitive)
-python main.py --detect recording.wav --threshold 0.3
+poetry run python main.py --detect recording.wav --threshold 0.3
 
 # Run demo on sample data
-python main.py --demo
+poetry run python main.py --demo
 ```
 
 ## Configuration
