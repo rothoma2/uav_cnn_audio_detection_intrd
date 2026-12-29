@@ -6,7 +6,10 @@ Converts raw audio waveforms to Mel-Spectrograms on-the-fly
 for efficient GPU memory usage during training.
 """
 
+import hashlib
+import json
 import sys
+import time
 from pathlib import Path
 from typing import Tuple, List, Optional
 import numpy as np
@@ -19,6 +22,7 @@ import librosa
 sys.path.insert(0, str(Path(__file__).parent.parent))
 from configs.config import Config
 from src.data_ingestion import DataIngestion
+from src.gpu_preflight import run_gpu_preflight
 
 
 class AudioTransform:
@@ -249,6 +253,115 @@ class DroneAudioDataset(Dataset):
         return torch.FloatTensor(weights)
 
 
+class CachedDroneAudioDataset(Dataset):
+    """Dataset backed by precomputed mel-spectrogram tensors."""
+
+    def __init__(
+        self,
+        features: torch.Tensor,
+        labels: torch.Tensor,
+        augment: bool = False,
+    ):
+        self.features = features
+        self.labels = labels
+        self.augment = augment
+
+    def __len__(self) -> int:
+        return len(self.labels)
+
+    def __getitem__(self, idx: int) -> Tuple[torch.Tensor, int]:
+        spectrogram = self.features[idx].clone()
+        if self.augment:
+            spectrogram = DroneAudioDataset._augment(self, spectrogram)
+        return spectrogram, int(self.labels[idx])
+
+
+def _feature_cache_key(dataset: DroneAudioDataset) -> str:
+    """Create a cache key from transform settings and source file metadata."""
+    samples = []
+    for file_path, label in dataset.samples:
+        stat = file_path.stat()
+        samples.append(
+            [str(file_path), label, stat.st_size, stat.st_mtime_ns]
+        )
+
+    payload = {
+        "sample_rate": dataset.transform.sample_rate,
+        "duration": dataset.transform.duration,
+        "n_mels": dataset.transform.n_mels,
+        "n_fft": dataset.transform.n_fft,
+        "hop_length": dataset.transform.hop_length,
+        "f_min": dataset.transform.f_min,
+        "f_max": dataset.transform.f_max,
+        "samples": samples,
+    }
+    encoded = json.dumps(payload, sort_keys=True).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _load_feature_cache(
+    cache_path: Path,
+    cache_key: str,
+) -> Tuple[torch.Tensor, torch.Tensor]:
+    """Load a verified feature cache from disk."""
+    try:
+        payload = torch.load(
+            cache_path,
+            map_location="cpu",
+            weights_only=True,
+        )
+    except TypeError:
+        payload = torch.load(cache_path, map_location="cpu")
+
+    if payload.get("cache_key") != cache_key:
+        raise ValueError("feature cache key does not match the dataset")
+    return payload["features"], payload["labels"]
+
+
+def _get_cached_dataset(
+    dataset: DroneAudioDataset,
+    cache_dir: Path,
+) -> CachedDroneAudioDataset:
+    """Load or build one split's mel-spectrogram cache."""
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    cache_key = _feature_cache_key(dataset)
+    cache_path = cache_dir / f"{cache_key}.pt"
+
+    if cache_path.exists():
+        features, labels = _load_feature_cache(cache_path, cache_key)
+        print(f"[GPU OPTIMIZATION] Loaded feature cache: {cache_path.name}")
+        return CachedDroneAudioDataset(features, labels, dataset.augment)
+
+    print(
+        f"[GPU OPTIMIZATION] Building feature cache for "
+        f"{len(dataset)} samples..."
+    )
+    started = time.monotonic()
+    features = torch.stack(
+        [dataset.transform(file_path) for file_path, _ in dataset.samples]
+    ).contiguous()
+    labels = torch.tensor(
+        [label for _, label in dataset.samples],
+        dtype=torch.long,
+    )
+    temporary_path = cache_path.with_suffix(".tmp")
+    torch.save(
+        {
+            "cache_key": cache_key,
+            "features": features,
+            "labels": labels,
+        },
+        temporary_path,
+    )
+    temporary_path.replace(cache_path)
+    elapsed = time.monotonic() - started
+    print(
+        f"[GPU OPTIMIZATION] Cached {len(dataset)} samples in "
+        f"{elapsed:.1f}s: {cache_path.name}"
+    )
+    return CachedDroneAudioDataset(features, labels, dataset.augment)
+
+
 def get_data_loaders(
     batch_size: int = Config.BATCH_SIZE,
     num_workers: int = Config.NUM_WORKERS,
@@ -300,7 +413,7 @@ def get_data_loaders(
     print(f"  Validation: {len(drone_val)} drone, {len(bg_val)} background")
     print(f"  Test:       {len(drone_test)} drone, {len(bg_test)} background")
 
-    # Create datasets
+    # Keep the original datasets as the fallback and for class weights.
     train_dataset = DroneAudioDataset(drone_train, bg_train, augment=True)
     val_dataset = DroneAudioDataset(drone_val, bg_val, augment=False)
     test_dataset = DroneAudioDataset(drone_test, bg_test, augment=False)
@@ -308,30 +421,79 @@ def get_data_loaders(
     # Get class weights from training set
     class_weights = train_dataset.get_class_weights()
 
-    # Create data loaders
+    # On CUDA hosts, cache mel features once so later epochs do not repeat
+    # librosa loading and spectrogram computation. Any preflight/cache failure
+    # leaves the original on-demand path in place.
+    preflight = run_gpu_preflight(
+        Config.FEATURE_CACHE_DIR,
+        enabled=Config.ENABLE_GPU_FEATURE_CACHE,
+        minimum_cache_free_gb=Config.FEATURE_CACHE_MIN_FREE_GB,
+    )
+    print(
+        f"[GPU PREFLIGHT] optimized={preflight.use_feature_cache} "
+        f"reason={preflight.reason} device={preflight.device_name} "
+        f"free_gpu_mb={preflight.free_gpu_mb} "
+        f"cache_free_gb={preflight.free_cache_gb:.2f}"
+    )
+    if preflight.use_feature_cache:
+        try:
+            train_dataset = _get_cached_dataset(
+                train_dataset, Config.FEATURE_CACHE_DIR
+            )
+            val_dataset = _get_cached_dataset(
+                val_dataset, Config.FEATURE_CACHE_DIR
+            )
+            test_dataset = _get_cached_dataset(
+                test_dataset, Config.FEATURE_CACHE_DIR
+            )
+        except (OSError, RuntimeError, ValueError) as error:
+            print(
+                f"[GPU OPTIMIZATION] Cache unavailable; using on-demand "
+                f"features: {error}"
+            )
+            train_dataset = DroneAudioDataset(
+                drone_train, bg_train, augment=True
+            )
+            val_dataset = DroneAudioDataset(
+                drone_val, bg_val, augment=False
+            )
+            test_dataset = DroneAudioDataset(
+                drone_test, bg_test, augment=False
+            )
+
+    # Persistent workers avoid restarting the audio pipeline every epoch.
+    loader_options = {
+        "num_workers": num_workers,
+        "pin_memory": Config.PIN_MEMORY,
+    }
+    if num_workers > 0:
+        loader_options.update(
+            {
+                "persistent_workers": True,
+                "prefetch_factor": 2,
+            }
+        )
+
     train_loader = DataLoader(
         train_dataset,
         batch_size=batch_size,
         shuffle=True,
-        num_workers=num_workers,
-        pin_memory=Config.PIN_MEMORY,
         drop_last=True,
+        **loader_options,
     )
 
     val_loader = DataLoader(
         val_dataset,
         batch_size=batch_size,
         shuffle=False,
-        num_workers=num_workers,
-        pin_memory=Config.PIN_MEMORY,
+        **loader_options,
     )
 
     test_loader = DataLoader(
         test_dataset,
         batch_size=batch_size,
         shuffle=False,
-        num_workers=num_workers,
-        pin_memory=Config.PIN_MEMORY,
+        **loader_options,
     )
 
     return train_loader, val_loader, test_loader, class_weights
