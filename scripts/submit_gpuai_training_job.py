@@ -137,6 +137,88 @@ def check_public_image(image: str) -> None:
         raise SystemExit(f"Could not reach GHCR: {error.reason}") from error
 
 
+def discover_gpu_candidates(
+    *,
+    api_url: str,
+    api_key: str,
+    max_price_per_hour: float,
+    min_vram_gb: float,
+    candidate_count: int,
+    requested_types: list[str],
+) -> list[dict[str, Any]]:
+    catalog = request(
+        "GET",
+        "/jobs/gpu-types",
+        api_url=api_url,
+        api_key=api_key,
+    )
+    candidates = []
+    for record in catalog.get("data", []):
+        gpu_type = record.get("gpu_type")
+        price = record.get("price_per_gpu_hour")
+        if price is None:
+            price = record.get("highest_price_per_gpu_hour")
+        if not gpu_type or not record.get("available_now") or price is None:
+            continue
+        if requested_types and gpu_type not in requested_types:
+            continue
+        if float(record.get("vram_gb", 0)) < min_vram_gb:
+            continue
+        if float(price) > max_price_per_hour:
+            continue
+        candidates.append(
+            {
+                "gpu_type": gpu_type,
+                "price_per_gpu_hour": float(price),
+                "vram_gb": float(record.get("vram_gb", 0)),
+            }
+        )
+
+    candidates.sort(
+        key=lambda item: (item["price_per_gpu_hour"], -item["vram_gb"])
+    )
+    return candidates[:candidate_count]
+
+
+def select_gpu_type(args: argparse.Namespace, api_key: str) -> str:
+    requested_types = []
+    if args.gpu_type:
+        requested_types = [args.gpu_type]
+    elif args.gpu_candidates:
+        requested_types = [
+            value.strip()
+            for value in args.gpu_candidates.split(",")
+            if value.strip()
+        ]
+
+    candidates = discover_gpu_candidates(
+        api_url=args.api_url,
+        api_key=api_key,
+        max_price_per_hour=args.max_price_per_hour,
+        min_vram_gb=args.min_vram_gb,
+        candidate_count=args.candidate_count,
+        requested_types=requested_types,
+    )
+    if not candidates:
+        requested = ", ".join(requested_types) or "the GPU.ai catalog"
+        raise SystemExit(
+            "No available GPU.ai job GPU matched "
+            f"{requested} under " + "$" + f"{args.max_price_per_hour:.2f}/hour "
+            f"with at least {args.min_vram_gb:g} GB VRAM."
+        )
+
+    print("GPU.ai candidates:")
+    for candidate in candidates:
+        print(
+            f"  {candidate['gpu_type']}: "
+            "$" + f"{candidate['price_per_gpu_hour']:.2f}/hour, "
+            f"{candidate['vram_gb']:g} GB VRAM"
+        )
+    selected = candidates[0]["gpu_type"]
+    print(f"Selected GPU.ai GPU: {selected}")
+    return selected
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Submit UAV acoustic CNN training to GPU.ai Jobs."
@@ -151,12 +233,33 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--gpu-type",
-        default=os.environ.get("GPUAI_GPU_TYPE", "rtx_a4000"),
+        default=os.environ.get("GPUAI_GPU_TYPE", ""),
+        help="Explicit GPU type; omit to select from the GPU.ai catalog.",
+    )
+    parser.add_argument(
+        "--gpu-candidates",
+        default=os.environ.get(
+            "GPUAI_GPU_CANDIDATES",
+            "rtx_a6000,rtx_6000_ada,l40",
+        ),
+        help="Comma-separated GPU preference filter for automatic selection.",
+    )
+    parser.add_argument(
+        "--candidate-count",
+        type=int,
+        default=int(os.environ.get("GPUAI_CANDIDATE_COUNT", "3")),
+        help="Maximum number of candidates to display and consider.",
+    )
+    parser.add_argument(
+        "--min-vram-gb",
+        type=float,
+        default=float(os.environ.get("GPUAI_MIN_VRAM_GB", "16")),
+        help="Minimum VRAM required for automatic selection.",
     )
     parser.add_argument(
         "--max-price-per-hour",
         type=float,
-        default=float(os.environ.get("GPUAI_MAX_PRICE_PER_HOUR", "0.15")),
+        default=float(os.environ.get("GPUAI_MAX_PRICE_PER_HOUR", "1.00")),
     )
     parser.add_argument(
         "--name",
@@ -327,6 +430,10 @@ def main() -> None:
         raise SystemExit("--batch-size must be greater than zero")
     if args.workers < 0:
         raise SystemExit("--workers must not be negative")
+    if args.candidate_count < 1:
+        raise SystemExit("--candidate-count must be greater than zero")
+    if args.min_vram_gb <= 0:
+        raise SystemExit("--min-vram-gb must be greater than zero")
     if args.learning_rate <= 0:
         raise SystemExit("--learning-rate must be greater than zero")
 
@@ -343,16 +450,22 @@ def main() -> None:
     if args.dataset_ref:
         env["UAV_DATASET_REF"] = args.dataset_ref
 
-    payload = {
-        "name": args.name,
+    api_key = os.environ.get("GPUAI_API_KEY")
+    if not args.dry_run and not api_key:
+        raise SystemExit("Set GPUAI_API_KEY in the environment.")
+
+    selected_gpu_type = args.gpu_type or "auto"
+    if not args.dry_run:
+        selected_gpu_type = select_gpu_type(args, api_key)
+
+    payload = {        "name": args.name,
         "image": args.image,
         "command": ["/usr/local/bin/redball-entrypoint"],
-        "gpu_type": args.gpu_type,
+        "gpu_type": selected_gpu_type,
         "max_price_per_hour": args.max_price_per_hour,
         "memory_hint_mb": args.memory_hint_mb,
         "compute_hint_pct": 100,
         "timeout_seconds": args.timeout_seconds,
-        "max_retries": 0,
         "max_retries": 0,
         "env": env,
         "secrets": [args.repo_token_secret] if args.repo_token_secret else [],
@@ -364,9 +477,6 @@ def main() -> None:
         return
 
     check_public_image(args.image)
-    api_key = os.environ.get("GPUAI_API_KEY")
-    if not api_key:
-        raise SystemExit("Set GPUAI_API_KEY in the environment.")
 
     response = request(
         "POST",
