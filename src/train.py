@@ -10,10 +10,11 @@ Features:
 - Training history logging
 """
 
+import json
+import shutil
 import sys
 from pathlib import Path
 from typing import Dict, Tuple, Optional
-import json
 from datetime import datetime
 
 import numpy as np
@@ -155,6 +156,12 @@ class Trainer:
         # Best model tracking
         self.best_val_loss = float("inf")
         self.best_model_path = Config.MODEL_DIR / "best_model.pth"
+        self.artifact_model_path = (
+            Config.ARTIFACT_DIR / "models" / "best_model.pth"
+        )
+        self.artifact_metadata_path = (
+            Config.ARTIFACT_DIR / "logs" / "best_model_metadata.json"
+        )
 
         # Create output directories
         Config.create_directories()
@@ -304,6 +311,7 @@ class Trainer:
             if val_metrics["loss"] < self.best_val_loss:
                 self.best_val_loss = val_metrics["loss"]
                 self.save_checkpoint(self.best_model_path, epoch, val_metrics)
+                self.persist_best_checkpoint(epoch + 1, val_metrics)
                 print("  [CHECKPOINT] Best model saved!")
 
             # Early stopping check
@@ -355,6 +363,42 @@ class Trainer:
         self.optimizer.load_state_dict(checkpoint["optimizer_state_dict"])
         self.scheduler.load_state_dict(checkpoint["scheduler_state_dict"])
         return checkpoint
+
+    def persist_best_checkpoint(
+        self,
+        epoch: int,
+        metrics: Dict,
+    ) -> None:
+        """Mirror an improved checkpoint to the GPU.ai artifact mount."""
+        try:
+            self.artifact_model_path.parent.mkdir(parents=True, exist_ok=True)
+            self.artifact_metadata_path.parent.mkdir(parents=True, exist_ok=True)
+
+            if self.best_model_path.resolve() != self.artifact_model_path.resolve():
+                shutil.copy2(self.best_model_path, self.artifact_model_path)
+
+            metadata = {
+                "epoch": epoch,
+                "val_loss": float(metrics["loss"]),
+                "val_accuracy": float(metrics["accuracy"]),
+                "val_precision": float(metrics["precision"]),
+                "val_recall": float(metrics["recall"]),
+                "val_f1": float(metrics["f1"]),
+                "checkpoint": str(self.artifact_model_path),
+                "timestamp": datetime.now().isoformat(),
+            }
+            temporary_path = self.artifact_metadata_path.with_suffix(".tmp")
+            with temporary_path.open("w") as handle:
+                json.dump(metadata, handle, indent=2)
+            temporary_path.replace(self.artifact_metadata_path)
+            print(
+                f"  [ARTIFACT] Improved checkpoint copied to "
+                f"{self.artifact_model_path}"
+            )
+        except OSError as error:
+            # Artifact persistence must not make an otherwise valid training
+            # epoch fail. The normal repository checkpoint remains available.
+            print(f"  [ARTIFACT] Could not persist checkpoint: {error}")
 
     def evaluate(self) -> Dict[str, float]:
         """
