@@ -120,6 +120,26 @@ Input: Mel-Spectrogram (1, 128, 87)
     ↓
 
 
+
+## GPU-Optimized Feature Loading
+
+On CUDA hosts, training performs a preflight check and, when there is enough
+free disk space, precomputes the Mel-spectrograms into
+`data/feature_cache/`. The cached tensors are reused across epochs, avoiding
+repeated audio decoding and `librosa` transforms. CPU and MPS hosts, or hosts
+where the cache check fails, automatically retain the original on-demand
+pipeline.
+
+The optimized path can be controlled with environment variables:
+
+- `UAV_ENABLE_GPU_FEATURE_CACHE=false` disables the optimized path.
+- `UAV_FEATURE_CACHE_DIR=/path/to/cache` changes the cache location.
+- `UAV_FEATURE_CACHE_MIN_FREE_GB=1` sets the required free disk space.
+
+The first run pays the one-time feature-cache build cost; subsequent epochs
+should be substantially faster. Cache keys include the audio-file metadata and
+transform parameters, so stale features are not reused.
+
 ## Bootstrap and Dependency Timing
 
 The GPU.ai bootstrap script logs timings before training starts. Look for these lines in the job log:
