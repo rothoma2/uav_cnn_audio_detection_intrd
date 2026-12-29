@@ -4,9 +4,6 @@ from dataclasses import dataclass
 from pathlib import Path
 import shutil
 
-import torch
-
-
 @dataclass(frozen=True)
 class GPUPreflight:
     """Result of the host checks for the cached feature path."""
@@ -31,6 +28,11 @@ def run_gpu_preflight(
     """
     if not enabled:
         return GPUPreflight(False, "disabled by configuration")
+
+    try:
+        import torch
+    except ImportError:
+        return GPUPreflight(False, "PyTorch is not installed")
 
     if not torch.cuda.is_available():
         return GPUPreflight(False, "CUDA is not available")
