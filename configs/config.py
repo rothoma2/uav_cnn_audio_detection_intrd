@@ -32,6 +32,9 @@ class Config:
     )
     DATA_DIR = Path(os.environ.get("UAV_DATA_DIR", PROJECT_ROOT / "data"))
     OUTPUT_DIR = Path(os.environ.get("UAV_OUTPUT_DIR", PROJECT_ROOT / "outputs"))
+    ARTIFACT_DIR = Path(
+        os.environ.get("UAV_ARTIFACT_DIR", OUTPUT_DIR)
+    )
     MODEL_DIR = OUTPUT_DIR / "models"
     PLOTS_DIR = OUTPUT_DIR / "plots"
     LOGS_DIR = OUTPUT_DIR / "logs"
