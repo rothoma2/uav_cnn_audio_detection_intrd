@@ -173,11 +173,11 @@ class Trainer:
 
         pbar = tqdm(self.train_loader, desc="Training", leave=False)
         for batch_x, batch_y in pbar:
-            batch_x = batch_x.to(self.device)
-            batch_y = batch_y.to(self.device)
+            batch_x = batch_x.to(self.device, non_blocking=True)
+            batch_y = batch_y.to(self.device, non_blocking=True)
 
             # Forward pass
-            self.optimizer.zero_grad()
+            self.optimizer.zero_grad(set_to_none=True)
             outputs = self.model(batch_x)
             loss = self.criterion(outputs, batch_y)
 
