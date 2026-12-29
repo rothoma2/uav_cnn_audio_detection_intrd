@@ -321,6 +321,7 @@ def _load_feature_cache(
 def _get_cached_dataset(
     dataset: DroneAudioDataset,
     cache_dir: Path,
+    num_workers: int,
 ) -> CachedDroneAudioDataset:
     """Load or build one split's mel-spectrogram cache."""
     cache_dir.mkdir(parents=True, exist_ok=True)
@@ -337,9 +338,28 @@ def _get_cached_dataset(
         f"{len(dataset)} samples..."
     )
     started = time.monotonic()
-    features = torch.stack(
-        [dataset.transform(file_path) for file_path, _ in dataset.samples]
-    ).contiguous()
+    # Build from a non-augmenting view so random augmentation remains an
+    # every-epoch training operation after the cache is loaded.
+    source = DroneAudioDataset([], [], transform=dataset.transform)
+    source.samples = dataset.samples
+    cache_loader_options = {
+        "batch_size": Config.BATCH_SIZE,
+        "shuffle": False,
+        "num_workers": num_workers,
+        "pin_memory": False,
+    }
+    if num_workers > 0:
+        cache_loader_options.update(
+            {
+                "persistent_workers": False,
+                "prefetch_factor": 2,
+            }
+        )
+    cache_loader = DataLoader(source, **cache_loader_options)
+    feature_batches = []
+    for batch_features, _ in cache_loader:
+        feature_batches.append(batch_features.cpu())
+    features = torch.cat(feature_batches).contiguous()
     labels = torch.tensor(
         [label for _, label in dataset.samples],
         dtype=torch.long,
@@ -438,13 +458,13 @@ def get_data_loaders(
     if preflight.use_feature_cache:
         try:
             train_dataset = _get_cached_dataset(
-                train_dataset, Config.FEATURE_CACHE_DIR
+                train_dataset, Config.FEATURE_CACHE_DIR, num_workers
             )
             val_dataset = _get_cached_dataset(
-                val_dataset, Config.FEATURE_CACHE_DIR
+                val_dataset, Config.FEATURE_CACHE_DIR, num_workers
             )
             test_dataset = _get_cached_dataset(
-                test_dataset, Config.FEATURE_CACHE_DIR
+                test_dataset, Config.FEATURE_CACHE_DIR, num_workers
             )
         except (OSError, RuntimeError, ValueError) as error:
             print(
