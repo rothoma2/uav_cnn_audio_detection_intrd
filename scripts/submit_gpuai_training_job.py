@@ -321,8 +321,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--memory-hint-mb",
         type=int,
-        default=int(os.environ.get("GPUAI_MEMORY_HINT_MB", "1024")),
-        help="Expected peak GPU memory in MiB; default is 1 GiB for this small CNN.",
+        default=int(os.environ.get("GPUAI_MEMORY_HINT_MB", "4096")),
+        help="Expected peak GPU memory in MiB; default is 4 GiB for this small CNN.",
     )
     parser.add_argument(
         "--compute-hint-pct",
