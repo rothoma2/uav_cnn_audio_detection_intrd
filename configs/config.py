@@ -5,88 +5,79 @@ Defense-Grade Acoustic UAV Threat Detection System
 All system parameters centralized for operational deployment.
 """
 
+import os
 from pathlib import Path
 
 
+def _env_bool(name: str, default: bool) -> bool:
+    value = os.environ.get(name)
+    if value is None:
+        return default
+    return value.lower() in {"1", "true", "yes", "on"}
+
+
+def _env_int(name: str, default: int) -> int:
+    return int(os.environ.get(name, default))
+
+
+def _env_float(name: str, default: float) -> float:
+    return float(os.environ.get(name, default))
+
+
 class Config:
-    """
-    Central configuration for the acoustic threat detection system.
+    """Central configuration for the acoustic threat detection system."""
 
-    Parameters are tuned for optimal drone signature detection
-    in the 4-8kHz frequency range typical of UAV propellers.
-    """
-
-    # ===========================================
-    # PROJECT PATHS
-    # ===========================================
-    PROJECT_ROOT = Path(__file__).parent.parent
-    DATA_DIR = PROJECT_ROOT / "data"
-    OUTPUT_DIR = PROJECT_ROOT / "outputs"
+    PROJECT_ROOT = Path(
+        os.environ.get("UAV_PROJECT_ROOT", Path(__file__).parent.parent)
+    )
+    DATA_DIR = Path(os.environ.get("UAV_DATA_DIR", PROJECT_ROOT / "data"))
+    OUTPUT_DIR = Path(os.environ.get("UAV_OUTPUT_DIR", PROJECT_ROOT / "outputs"))
     MODEL_DIR = OUTPUT_DIR / "models"
     PLOTS_DIR = OUTPUT_DIR / "plots"
     LOGS_DIR = OUTPUT_DIR / "logs"
 
-    # Dataset Configuration
-    DATASET_REPO_URL = "https://github.com/saraalemadi/DroneAudioDataset.git"
-    DATASET_NAME = "DroneAudioDataset"
+    DATASET_REPO_URL = os.environ.get(
+        "UAV_DATASET_URL",
+        "https://github.com/saraalemadi/DroneAudioDataset.git",
+    )
+    DATASET_NAME = os.environ.get("UAV_DATASET_NAME", "DroneAudioDataset")
 
-    # ===========================================
-    # AUDIO PROCESSING PARAMETERS
-    # ===========================================
-    SAMPLE_RATE = 22050          # Hz - Standard for audio ML
-    DURATION = 2.0               # Seconds - Analysis window
-    N_SAMPLES = int(SAMPLE_RATE * DURATION)  # Total samples per clip
+    SAMPLE_RATE = 22050
+    DURATION = 2.0
+    N_SAMPLES = int(SAMPLE_RATE * DURATION)
 
-    # Mel-Spectrogram Configuration
-    N_FFT = 2048                  # FFT window size
-    HOP_LENGTH = 512              # Stride between FFT windows
-    N_MELS = 128                  # Number of Mel frequency bins
-    F_MIN = 20                    # Minimum frequency (Hz)
-    F_MAX = 8000                  # Maximum frequency (Hz) - Captures drone signatures
+    N_FFT = 2048
+    HOP_LENGTH = 512
+    N_MELS = 128
+    F_MIN = 20
+    F_MAX = 8000
 
-    # ===========================================
-    # MODEL ARCHITECTURE
-    # ===========================================
-    MODEL_TYPE = "custom_cnn"     # Options: "custom_cnn", "resnet18"
-    INPUT_CHANNELS = 1            # Mono audio -> single channel spectrogram
-    NUM_CLASSES = 2               # Binary: Drone (1) vs Safe (0)
-    DROPOUT_RATE = 0.5            # Regularization
+    MODEL_TYPE = "custom_cnn"
+    INPUT_CHANNELS = 1
+    NUM_CLASSES = 2
+    DROPOUT_RATE = 0.5
 
-    # ===========================================
-    # TRAINING PARAMETERS
-    # ===========================================
-    BATCH_SIZE = 32
-    NUM_EPOCHS = 50
-    LEARNING_RATE = 1e-4
-    WEIGHT_DECAY = 1e-5           # L2 regularization
+    BATCH_SIZE = _env_int("UAV_BATCH_SIZE", 32)
+    NUM_EPOCHS = _env_int("UAV_NUM_EPOCHS", 50)
+    LEARNING_RATE = _env_float("UAV_LEARNING_RATE", 1e-4)
+    WEIGHT_DECAY = 1e-5
 
-    # Early Stopping Configuration
     EARLY_STOPPING_PATIENCE = 10
     EARLY_STOPPING_MIN_DELTA = 1e-4
 
-    # Data Split Ratios
     TRAIN_RATIO = 0.7
     VAL_RATIO = 0.15
     TEST_RATIO = 0.15
 
-    # ===========================================
-    # DEFENSE-GRADE THRESHOLDS
-    # ===========================================
-    # In defense applications, missing a threat (False Negative) is catastrophic
-    # We bias toward higher recall at the cost of some precision
-    THREAT_CONFIDENCE_THRESHOLD = 0.4  # Lower threshold = fewer missed threats
+    THREAT_CONFIDENCE_THRESHOLD = 0.4
 
-    # Class Labels
     CLASS_NAMES = ["Safe", "Threat"]
     SAFE_LABEL = 0
     THREAT_LABEL = 1
 
-    # ===========================================
-    # SYSTEM CONFIGURATION
-    # ===========================================
-    RANDOM_SEED = 42
-    NUM_WORKERS = 4               # DataLoader workers
-    PIN_MEMORY = True             # GPU memory optimization
+    RANDOM_SEED = _env_int("UAV_RANDOM_SEED", 42)
+    NUM_WORKERS = _env_int("UAV_NUM_WORKERS", 4)
+    PIN_MEMORY = _env_bool("UAV_PIN_MEMORY", True)
 
     @classmethod
     def create_directories(cls):
@@ -105,10 +96,11 @@ class Config:
     def get_device(cls):
         """Get the best available compute device."""
         import torch
+
         if torch.cuda.is_available():
             return torch.device("cuda")
-        elif torch.backends.mps.is_available():
-            return torch.device("mps")  # Apple Silicon
+        if torch.backends.mps.is_available():
+            return torch.device("mps")
         return torch.device("cpu")
 
     @classmethod
@@ -122,6 +114,8 @@ class Config:
         print(f"Mel Bins:         {cls.N_MELS}")
         print(f"Frequency Range:  {cls.F_MIN}-{cls.F_MAX} Hz")
         print(f"Batch Size:       {cls.BATCH_SIZE}")
+        print(f"Epochs:           {cls.NUM_EPOCHS}")
         print(f"Learning Rate:    {cls.LEARNING_RATE}")
+        print(f"Workers:          {cls.NUM_WORKERS}")
         print(f"Device:           {cls.get_device()}")
         print("=" * 60 + "\n")
