@@ -53,12 +53,12 @@ class DataIngestion:
             print(f"[INFO] Dataset already exists at: {self.dataset_path}")
             return True
 
-        print(f"[INFO] Cloning DroneAudioDataset from GitHub...")
+        print("[INFO] Cloning DroneAudioDataset from GitHub...")
         print(f"[INFO] Repository: {self.repo_url}")
         print(f"[INFO] Destination: {self.dataset_path}")
 
         try:
-            result = subprocess.run(
+            subprocess.run(
                 ["git", "clone", self.repo_url, str(self.dataset_path)],
                 capture_output=True,
                 text=True,
@@ -247,7 +247,7 @@ class DataIngestion:
         if background_path and background_path.exists():
             background_files = list(background_path.glob("*.wav")) + list(background_path.glob("*.WAV"))
 
-        print(f"\n[DATA SUMMARY]")
+        print("\n[DATA SUMMARY]")
         print(f"  Drone samples:      {len(drone_files)}")
         print(f"  Background samples: {len(background_files)}")
         print(f"  Total samples:      {len(drone_files) + len(background_files)}")

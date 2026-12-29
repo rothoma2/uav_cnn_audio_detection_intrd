@@ -12,7 +12,7 @@ Features:
 
 import sys
 from pathlib import Path
-from typing import Dict, List, Tuple, Optional
+from typing import Dict, Tuple, Optional
 import json
 from datetime import datetime
 
@@ -305,7 +305,7 @@ class Trainer:
             if val_metrics["loss"] < self.best_val_loss:
                 self.best_val_loss = val_metrics["loss"]
                 self.save_checkpoint(self.best_model_path, epoch, val_metrics)
-                print(f"  [CHECKPOINT] Best model saved!")
+                print("  [CHECKPOINT] Best model saved!")
 
             # Early stopping check
             if self.early_stopping(val_metrics["loss"]):
@@ -365,7 +365,7 @@ class Trainer:
 
         test_metrics = self.validate(self.test_loader)
 
-        print(f"\n[TEST RESULTS]")
+        print("\n[TEST RESULTS]")
         print(f"  Accuracy:  {test_metrics['accuracy']:.4f}")
         print(f"  Precision: {test_metrics['precision']:.4f}")
         print(f"  Recall:    {test_metrics['recall']:.4f}")

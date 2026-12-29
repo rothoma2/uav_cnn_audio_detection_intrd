@@ -1,1 +1,1 @@
-from .config import Config
+"""Configuration package for the UAV detection pipeline."""
