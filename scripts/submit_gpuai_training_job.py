@@ -321,7 +321,28 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--memory-hint-mb",
         type=int,
-        default=int(os.environ.get("GPUAI_MEMORY_HINT_MB", "6000")),
+        default=int(os.environ.get("GPUAI_MEMORY_HINT_MB", "1024")),
+        help="Expected peak GPU memory in MiB; default is 1 GiB for this small CNN.",
+    )
+    parser.add_argument(
+        "--compute-hint-pct",
+        type=int,
+        default=int(os.environ.get("GPUAI_COMPUTE_HINT_PCT", "25")),
+        help="Expected GPU busy share percentage for GPU.ai scheduling.",
+    )
+    parser.add_argument(
+        "--allow-sharing",
+        action=argparse.BooleanOptionalAction,
+        default=os.environ.get("GPUAI_ALLOW_SHARING", "true").lower()
+        in {"1", "true", "yes", "on"},
+        help="Allow this job to share a GPU with your other jobs.",
+    )
+    parser.add_argument(
+        "--allow-restart",
+        action=argparse.BooleanOptionalAction,
+        default=os.environ.get("GPUAI_ALLOW_RESTART", "true").lower()
+        in {"1", "true", "yes", "on"},
+        help="Allow GPU.ai to stop/restart the job; required for sharing.",
     )
     parser.add_argument(
         "--wait",
