@@ -15,9 +15,6 @@ dependencies = [
     "seaborn>=0.12,<1.0",
     "tqdm>=4.65,<5.0",
     "pyyaml>=6.0,<7.0",
-    "torch>=2.0,<3.0",
-    "torchaudio>=2.0,<3.0",
-    "torchvision>=0.15,<1.0",
 ]
 
 [tool.poetry]
@@ -29,6 +26,14 @@ packages = [
 [tool.poetry.group.dev.dependencies]
 pytest = ">=8.0,<9.0"
 flake8 = "7.3.0"
+
+[tool.poetry.group.gpu]
+optional = true
+
+[tool.poetry.group.gpu.dependencies]
+torch = ">=2.0,<3.0"
+torchaudio = ">=2.0,<3.0"
+torchvision = ">=0.15,<1.0"
 
 [build-system]
 requires = ["poetry-core>=1.8.0"]
