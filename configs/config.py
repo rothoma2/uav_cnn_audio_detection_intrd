@@ -5,7 +5,6 @@ Defense-Grade Acoustic UAV Threat Detection System
 All system parameters centralized for operational deployment.
 """
 
-import os
 from pathlib import Path
 
 
