@@ -120,6 +120,19 @@ Input: Mel-Spectrogram (1, 128, 87)
     ↓
 
 
+
+## Cancellation-Safe Checkpoints
+
+GPU.ai jobs mirror every improved validation checkpoint to
+`/outputs/models/best_model.pth` immediately after the epoch completes.
+The associated validation metrics are written to
+`/outputs/logs/best_model_metadata.json`. This means a cancelled or
+interrupted job can still return its best model, even if the final training
+report copy is never reached.
+
+The artifact path is configurable with `UAV_ARTIFACT_DIR`; GPU.ai bootstrap
+sets it to `/outputs`.
+
 ## Bootstrap and Dependency Timing
 
 The GPU.ai bootstrap script logs timings before training starts. Look for these lines in the job log:
