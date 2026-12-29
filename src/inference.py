@@ -15,10 +15,9 @@ Features:
 
 import sys
 from pathlib import Path
-from typing import Tuple, List, Optional, Union
+from typing import List, Optional, Union
 import argparse
 
-import numpy as np
 import torch
 import torch.nn.functional as F
 
@@ -62,7 +61,7 @@ class ThreatDetector:
         self.model_path = model_path or Config.MODEL_DIR / "best_model.pth"
         self.model = self._load_model()
 
-        print(f"\n[DETECTOR INITIALIZED]")
+        print("\n[DETECTOR INITIALIZED]")
         print(f"  Model: {self.model_path}")
         print(f"  Device: {self.device}")
         print(f"  Threat Threshold: {self.threshold}")
@@ -175,7 +174,7 @@ class ThreatDetector:
             print("!" * 60)
             print(f"  File: {result['file']}")
             print(f"  Threat Confidence: {result['probabilities']['threat']:.1%}")
-            print(f"  Status: HOSTILE AERIAL VEHICLE DETECTED")
+            print("  Status: HOSTILE AERIAL VEHICLE DETECTED")
             print("!" * 60)
 
         elif result["status"] == "SAFE":
@@ -184,7 +183,7 @@ class ThreatDetector:
             print("-" * 60)
             print(f"  File: {result['file']}")
             print(f"  Safety Confidence: {result['probabilities']['safe']:.1%}")
-            print(f"  Status: Environment appears safe")
+            print("  Status: Environment appears safe")
             print("-" * 60)
 
         else:
