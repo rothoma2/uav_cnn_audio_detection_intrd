@@ -321,7 +321,28 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--memory-hint-mb",
         type=int,
-        default=int(os.environ.get("GPUAI_MEMORY_HINT_MB", "6000")),
+        default=int(os.environ.get("GPUAI_MEMORY_HINT_MB", "4096")),
+        help="Expected peak GPU memory in MiB; default is 4 GiB for this small CNN.",
+    )
+    parser.add_argument(
+        "--compute-hint-pct",
+        type=int,
+        default=int(os.environ.get("GPUAI_COMPUTE_HINT_PCT", "25")),
+        help="Expected GPU busy share percentage for GPU.ai scheduling.",
+    )
+    parser.add_argument(
+        "--allow-sharing",
+        action=argparse.BooleanOptionalAction,
+        default=os.environ.get("GPUAI_ALLOW_SHARING", "true").lower()
+        in {"1", "true", "yes", "on"},
+        help="Allow this job to share a GPU with your other jobs.",
+    )
+    parser.add_argument(
+        "--allow-restart",
+        action=argparse.BooleanOptionalAction,
+        default=os.environ.get("GPUAI_ALLOW_RESTART", "true").lower()
+        in {"1", "true", "yes", "on"},
+        help="Allow GPU.ai to stop/restart the job; required for sharing.",
     )
     parser.add_argument(
         "--wait",
@@ -436,6 +457,12 @@ def main() -> None:
         raise SystemExit("--min-vram-gb must be greater than zero")
     if args.learning_rate <= 0:
         raise SystemExit("--learning-rate must be greater than zero")
+    if args.memory_hint_mb <= 0:
+        raise SystemExit("--memory-hint-mb must be greater than zero")
+    if not 1 <= args.compute_hint_pct <= 100:
+        raise SystemExit("--compute-hint-pct must be between 1 and 100")
+    if args.allow_sharing and not args.allow_restart:
+        raise SystemExit("--allow-sharing requires --allow-restart")
 
     env = {
         "BOOTSTRAP_REPO_URL": args.repo_url,
@@ -458,13 +485,16 @@ def main() -> None:
     if not args.dry_run:
         selected_gpu_type = select_gpu_type(args, api_key)
 
-    payload = {        "name": args.name,
+    payload = {
+        "name": args.name,
         "image": args.image,
         "command": ["/usr/local/bin/redball-entrypoint"],
         "gpu_type": selected_gpu_type,
         "max_price_per_hour": args.max_price_per_hour,
         "memory_hint_mb": args.memory_hint_mb,
-        "compute_hint_pct": 100,
+        "compute_hint_pct": args.compute_hint_pct,
+        "allow_sharing": args.allow_sharing,
+        "allow_restart": args.allow_restart,
         "timeout_seconds": args.timeout_seconds,
         "max_retries": 0,
         "env": env,
