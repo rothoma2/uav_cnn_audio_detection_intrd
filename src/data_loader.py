@@ -8,7 +8,7 @@ for efficient GPU memory usage during training.
 
 import sys
 from pathlib import Path
-from typing import Tuple, List, Optional, Dict
+from typing import Tuple, List, Optional
 import numpy as np
 
 import torch
@@ -295,7 +295,7 @@ def get_data_loaders(
     drone_train, drone_val, drone_test = split_files(drone_files)
     bg_train, bg_val, bg_test = split_files(background_files)
 
-    print(f"\n[DATA SPLIT]")
+    print("\n[DATA SPLIT]")
     print(f"  Training:   {len(drone_train)} drone, {len(bg_train)} background")
     print(f"  Validation: {len(drone_val)} drone, {len(bg_val)} background")
     print(f"  Test:       {len(drone_test)} drone, {len(bg_test)} background")
@@ -346,7 +346,7 @@ if __name__ == "__main__":
 
         # Get a sample batch
         for batch_x, batch_y in train_loader:
-            print(f"\n[SAMPLE BATCH]")
+            print("\n[SAMPLE BATCH]")
             print(f"  Input shape:  {batch_x.shape}")
             print(f"  Labels:       {batch_y}")
             print(f"  Class weights: {weights}")
