@@ -13,6 +13,8 @@ on_error() {
 }
 trap on_error ERR
 
+SECONDS=0
+
 repo_dir=$(printenv BOOTSTRAP_REPO_DIR || true)
 if [ -z "$repo_dir" ]; then repo_dir=$PWD; fi
 
@@ -65,19 +67,27 @@ else
 fi
 
 log "Dataset commit: $(git -C "$dataset_dir" rev-parse HEAD)"
+log "timing dataset_clone_seconds=$SECONDS"
 
 export UAV_DATA_DIR="$repo_dir/data"
 export UAV_OUTPUT_DIR="$repo_dir/outputs"
 export UAV_DATASET_URL="$dataset_url"
 export UAV_DATASET_NAME="$dataset_name"
 
+install_start=$SECONDS
 poetry check
 # The GPU image already contains the CUDA-enabled PyTorch runtime. Installing
 # the optional Poetry GPU group here would replace that stack with the generic
 # PyPI build and can consume the container disk before training starts.
 poetry install --without gpu --no-interaction --no-ansi
+log "timing dependency_install_seconds=$((SECONDS - install_start))"
+validation_start=$SECONDS
 poetry run python -c 'import torch; assert torch.cuda.is_available(), "CUDA is not available in the GPU image"'
+log "timing cuda_validation_seconds=$((SECONDS - validation_start))"
+log "timing pre_training_seconds=$SECONDS"
 poetry run python main.py --config
+log "timing config_startup_seconds=$((SECONDS - validation_start))"
+log "training_started"
 poetry run python main.py --train
 
 mkdir -p /outputs
