@@ -35,6 +35,9 @@ class Config:
     MODEL_DIR = OUTPUT_DIR / "models"
     PLOTS_DIR = OUTPUT_DIR / "plots"
     LOGS_DIR = OUTPUT_DIR / "logs"
+    FEATURE_CACHE_DIR = Path(
+        os.environ.get("UAV_FEATURE_CACHE_DIR", DATA_DIR / "feature_cache")
+    )
 
     DATASET_REPO_URL = os.environ.get(
         "UAV_DATASET_URL",
@@ -78,6 +81,10 @@ class Config:
     RANDOM_SEED = _env_int("UAV_RANDOM_SEED", 42)
     NUM_WORKERS = _env_int("UAV_NUM_WORKERS", 4)
     PIN_MEMORY = _env_bool("UAV_PIN_MEMORY", True)
+    ENABLE_GPU_FEATURE_CACHE = _env_bool("UAV_ENABLE_GPU_FEATURE_CACHE", True)
+    FEATURE_CACHE_MIN_FREE_GB = _env_float(
+        "UAV_FEATURE_CACHE_MIN_FREE_GB", 1.0
+    )
 
     @classmethod
     def create_directories(cls):
