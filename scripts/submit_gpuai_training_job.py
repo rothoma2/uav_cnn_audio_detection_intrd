@@ -353,6 +353,7 @@ def main() -> None:
         "compute_hint_pct": 100,
         "timeout_seconds": args.timeout_seconds,
         "max_retries": 0,
+        "max_retries": 0,
         "env": env,
         "secrets": [args.repo_token_secret] if args.repo_token_secret else [],
     }
