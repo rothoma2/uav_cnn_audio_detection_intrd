@@ -72,7 +72,11 @@ export UAV_DATASET_URL="$dataset_url"
 export UAV_DATASET_NAME="$dataset_name"
 
 poetry check
-poetry install --with gpu --no-interaction --no-ansi
+# The GPU image already contains the CUDA-enabled PyTorch runtime. Installing
+# the optional Poetry GPU group here would replace that stack with the generic
+# PyPI build and can consume the container disk before training starts.
+poetry install --without gpu --no-interaction --no-ansi
+poetry run python -c 'import torch; assert torch.cuda.is_available(), "CUDA is not available in the GPU image"'
 poetry run python main.py --config
 poetry run python main.py --train
 
