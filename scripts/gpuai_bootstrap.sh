@@ -85,6 +85,10 @@ validation_start=$SECONDS
 poetry run python -c 'import torch; assert torch.cuda.is_available(), "CUDA is not available in the GPU image"'
 log "timing cuda_validation_seconds=$((SECONDS - validation_start))"
 log "timing pre_training_seconds=$SECONDS"
+# Create the artifact mount before training so improved checkpoints survive
+# cancellation, even when the final copy step is never reached.
+mkdir -p /outputs
+export UAV_ARTIFACT_DIR=/outputs
 poetry run python main.py --config
 log "timing config_startup_seconds=$((SECONDS - validation_start))"
 log "training_started"
