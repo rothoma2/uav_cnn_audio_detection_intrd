@@ -38,7 +38,7 @@ def run_gpu_preflight(
     try:
         free_bytes, _ = torch.cuda.mem_get_info()
         device_name = torch.cuda.get_device_name(0)
-    except (RuntimeError, torch.cuda.CudaError) as error:
+    except RuntimeError as error:
         return GPUPreflight(False, f"CUDA preflight failed: {error}")
 
     cache_parent = cache_dir if cache_dir.exists() else cache_dir.parent
