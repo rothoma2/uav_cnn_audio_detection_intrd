@@ -118,3 +118,36 @@ The system automatically:
 ```
 Input: Mel-Spectrogram (1, 128, 87)
     ↓
+
+
+## Bootstrap and Dependency Timing
+
+The GPU.ai bootstrap script logs timings before training starts. Look for these lines in the job log:
+
+- `timing dataset_clone_seconds=...`
+- `timing dependency_install_seconds=...`
+- `timing cuda_validation_seconds=...`
+- `timing pre_training_seconds=...`
+- `training_started`
+
+The dependency timing covers `poetry check` and `poetry install --without gpu`; the GPU image's preinstalled CUDA/PyTorch stack is intentionally preserved. The pre-training timing is the total bootstrap time from process start until the training command is launched.
+
+For a local, verbose bootstrap diagnostic:
+
+```bash
+BOOTSTRAP_REPO_DIR="$PWD" \
+  bash -x scripts/gpuai_bootstrap.sh 2>&1 | tee bootstrap-debug.log
+```
+
+For a GPU.ai run, stream and save the submitter output, then extract the timing markers:
+
+```bash
+python3 scripts/submit_gpuai_training_job.py \
+  --epochs 1 --batch-size 2 --workers 0 \
+  --wait --download-outputs artifacts/gpuai-smoke \
+  2>&1 | tee gpuai-smoke.log
+
+rg "timing|training_started|Device:" gpuai-smoke.log
+```
+
+The submitter prints the selected GPU, candidate prices, job ID, and streamed bootstrap logs. This makes capacity wait, dataset download, dependency installation, and training startup distinguishable.
